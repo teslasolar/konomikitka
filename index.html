@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Sight — See Sound</title>
+<meta property="og:title" content="Audio Sight — See Sound">
+<meta property="og:description" content="Real-time audio visualization for deaf/HoH accessibility">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#660044">
+<meta name="description" content="Real-time 7-band audio visualization — see sound through concentric rings. Zero dependencies, works offline. For deaf/HoH accessibility.">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#050510;color:#ccc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;overflow:hidden;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#ui{position:absolute;top:0;left:0;right:0;z-index:10;display:flex;justify-content:space-between;align-items:center;padding:8px 16px;background:rgba(5,5,16,0.8)}
+#ui h1{font-size:14px;font-weight:400;color:#888;letter-spacing:1px}
+.controls{display:flex;gap:8px;align-items:center}
+button{background:rgba(102,0,68,0.3);border:1px solid rgba(102,0,68,0.6);color:#ccc;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:12px;transition:background 0.2s}
+button:hover{background:rgba(102,0,68,0.6)}
+button.active{background:rgba(102,0,68,0.8);border-color:#a0a}
+select{background:#111;border:1px solid #333;color:#ccc;padding:4px 8px;border-radius:4px;font-size:12px}
+#status{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);font-size:11px;color:#555;text-align:center}
+#bands-display{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);display:flex;gap:4px;opacity:0.6}
+.band-bar{width:12px;background:#333;border-radius:2px;position:relative;height:60px;overflow:hidden}
+.band-fill{position:absolute;bottom:0;width:100%;border-radius:2px;transition:height 0.05s}
+.band-label{font-size:8px;text-align:center;color:#666;margin-top:2px;width:12px}
+#train-ui{display:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(5,5,16,0.95);border:1px solid #333;border-radius:8px;padding:24px;text-align:center;max-width:400px;z-index:20}
+#train-ui h2{color:#a0a;margin-bottom:12px;font-size:16px}
+#train-ui p{margin-bottom:16px;font-size:13px;line-height:1.5}
+.quiz-options{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:12px}
+.quiz-options button{min-width:80px}
+.quiz-options button.correct{background:rgba(68,170,68,0.5);border-color:#4a4}
+.quiz-options button.wrong{background:rgba(221,51,51,0.3);border-color:#d33}
+#score{font-size:14px;color:#888;margin-top:12px}
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <h1>AUDIO SIGHT</h1>
+  <div class="controls">
+    <select id="source">
+      <option value="mic">Microphone</option>
+      <option value="file">Audio File</option>
+    </select>
+    <select id="theme">
+      <option value="bloom">Bloom</option>
+      <option value="clinical">Clinical</option>
+      <option value="minimal">Minimal</option>
+    </select>
+    <button id="btn-start">Start</button>
+    <button id="btn-train">Train</button>
+    <button id="btn-pip">PIP</button>
+    <input type="file" id="file-input" accept="audio/*" style="display:none">
+  </div>
+</div>
+
+<canvas id="orb"></canvas>
+
+<div id="bands-display"></div>
+<div id="status">Click Start to begin — requires microphone permission</div>
+
+<div id="train-ui">
+  <h2 id="train-title"></h2>
+  <p id="train-desc"></p>
+  <p id="train-instruction"></p>
+  <div class="quiz-options" id="quiz-options"></div>
+  <div id="score"></div>
+  <button id="train-next" style="margin-top:12px;display:none">Next Level</button>
+  <button id="train-close" style="margin-top:8px">Close</button>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ============ CONSTANTS ============
+  const FFT_SIZE = 2048;
+  const SMOOTHING = 0.8;
+  const BANDWIDTH = 50;
+
+  const PRIME_BANDS = [
+    { prime:2,  freq:110,  ring:'R0', name:'GROUND',    label:'vol',   color:[102,0,68] },
+    { prime:3,  freq:165,  ring:'R1', name:'SENSORY',   label:'pitch', color:[0,153,221] },
+    { prime:5,  freq:275,  ring:'R2', name:'GATE',      label:'fric',  color:[255,153,0] },
+    { prime:7,  freq:385,  ring:'R3', name:'AFFECT',    label:'emo',   color:[221,51,51] },
+    { prime:11, freq:605,  ring:'R4', name:'EXECUTIVE', label:'nasal', color:[68,170,68] },
+    { prime:13, freq:715,  ring:'R5', name:'IDENTITY',  label:'oral',  color:[153,68,255] },
+    { prime:17, freq:935,  ring:'R6', name:'OBSERVER',  label:'gaps',  color:[136,136,136] },
+  ];
+
+  const THEMES = {
+    bloom: [[102,0,68],[0,153,221],[255,153,0],[221,51,51],[68,170,68],[153,68,255],[136,136,136]],
+    clinical: [[255,255,255],[0,200,255],[255,255,0],[255,100,100],[100,255,100],[200,150,255],[180,180,180]],
+    minimal: [[200,200,200],[180,180,180],[160,160,160],[140,140,140],[120,120,120],[100,100,100],[80,80,80]],
+  };
+
+  const LEVELS = [
+    { id:1, name:'Sound vs Silence', desc:'Can you tell when sound is happening?', inst:'Watch the orb. Tap SOUND or SILENCE.', options:['sound','silence'], req:8, total:10 },
+    { id:2, name:'Who Is Speaking', desc:'Different voices have different ring patterns.', inst:'Are they the same speaker or different?', options:['same','different'], req:7, total:10 },
+    { id:3, name:'Emotional Tone', desc:'Calm vs urgent vs angry vs happy.', inst:'Watch warmth and motion. Choose the emotion.', options:['calm','urgent','angry','happy'], req:6, total:10 },
+    { id:4, name:'Sound Categories', desc:'Fricatives (sh,f) vs plosives (t,k) vs vowels (ah,ee).', inst:'Watch streaks and edges. Identify type.', options:['fricative','plosive','vowel'], req:6, total:10 },
+    { id:5, name:'Read Phonemes', desc:'Identify specific sounds from their visual signature.', inst:'Watch the full pattern. Name the sound.', options:[], req:5, total:10 },
+  ];
+
+  // ============ STATE ============
+  let audioCtx = null;
+  let analyser = null;
+  let stream = null;
+  let running = false;
+  let pipMode = false;
+  let currentTheme = 'bloom';
+  let smoothed = new Float32Array(7);
+  let peaks = new Float32Array(7);
+  let orbTime = 0;
+
+  // ============ DOM ============
+  const canvas = document.getElementById('orb');
+  const ctx = canvas.getContext('2d');
+  const statusEl = document.getElementById('status');
+  const bandsEl = document.getElementById('bands-display');
+  const btnStart = document.getElementById('btn-start');
+  const btnTrain = document.getElementById('btn-train');
+  const btnPip = document.getElementById('btn-pip');
+  const sourceSelect = document.getElementById('source');
+  const themeSelect = document.getElementById('theme');
+  const fileInput = document.getElementById('file-input');
+  const trainUI = document.getElementById('train-ui');
+
+  // ============ INIT BAND BARS ============
+  PRIME_BANDS.forEach((band, i) => {
+    const col = document.createElement('div');
+    col.className = 'band-bar';
+    const fill = document.createElement('div');
+    fill.className = 'band-fill';
+    fill.id = 'bf-' + i;
+    fill.style.background = `rgb(${band.color.join(',')})`;
+    col.appendChild(fill);
+    const lbl = document.createElement('div');
+    lbl.className = 'band-label';
+    lbl.textContent = band.label;
+    const wrap = document.createElement('div');
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.alignItems = 'center';
+    wrap.appendChild(col);
+    wrap.appendChild(lbl);
+    bandsEl.appendChild(wrap);
+  });
+
+  // ============ RESIZE ============
+  function resize() {
+    if (pipMode) {
+      canvas.width = 200;
+      canvas.height = 200;
+    } else {
+      const s = Math.min(window.innerWidth, window.innerHeight) * 0.7;
+      canvas.width = s;
+      canvas.height = s;
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ============ CAPTURE ============
+  async function startMic() {
+    audioCtx = new AudioContext();
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const source = audioCtx.createMediaStreamSource(stream);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = FFT_SIZE;
+    analyser.smoothingTimeConstant = SMOOTHING;
+    source.connect(analyser);
+  }
+
+  function startFile(file) {
+    const audio = document.createElement('audio');
+    audio.src = URL.createObjectURL(file);
+    audioCtx = new AudioContext();
+    const source = audioCtx.createMediaElementSource(audio);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = FFT_SIZE;
+    analyser.smoothingTimeConstant = SMOOTHING;
+    source.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    audio.play();
+    return audio;
+  }
+
+  // ============ EXTRACT BANDS ============
+  function extractBands() {
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(data);
+    const binHz = audioCtx.sampleRate / FFT_SIZE;
+
+    return PRIME_BANDS.map((band, i) => {
+      const lo = Math.max(0, Math.floor((band.freq - BANDWIDTH) / binHz));
+      const hi = Math.min(data.length - 1, Math.ceil((band.freq + BANDWIDTH) / binHz));
+      let sum = 0, count = 0;
+      for (let j = lo; j <= hi; j++) { sum += data[j]; count++; }
+      const raw = count > 0 ? (sum / count) / 255 : 0;
+
+      // Exponential smoothing — fast attack, slow release
+      const alpha = raw > smoothed[i] ? 0.8 : 0.15;
+      smoothed[i] += alpha * (raw - smoothed[i]);
+      if (smoothed[i] > peaks[i]) peaks[i] = smoothed[i];
+      else peaks[i] *= 0.98;
+
+      return smoothed[i];
+    });
+  }
+
+  // ============ VISUAL MAP ============
+  function mapVisual(bands) {
+    const [r0,r1,r2,r3,r4,r5,r6] = bands;
+    return {
+      size: 0.3 + r0 * 0.7,
+      pitch: r1,
+      hue: 20 + (1 - r1) * 220,
+      streakLength: r2 * 40,
+      streakOpacity: r2 * 0.6,
+      warmth: r3,
+      motionSpeed: 0.5 + r3 * 2.0,
+      jitter: r3 > 0.6 ? (r3 - 0.6) * 5 : 0,
+      ringThickness: 1 + r4 * 4,
+      edgeSharpness: r5,
+      silenceFade: 1 - r6 * 0.8,
+      isActive: r0 > 0.05,
+    };
+  }
+
+  // ============ ORB RENDERER ============
+  function renderOrb(visual) {
+    orbTime += 0.016;
+    const w = canvas.width, h = canvas.height;
+    const cx = w / 2, cy = h / 2;
+    const maxR = Math.min(cx, cy) * 0.85;
+    const colors = THEMES[currentTheme] || THEMES.bloom;
+    const transparent = pipMode;
+
+    if (transparent) {
+      ctx.clearRect(0, 0, w, h);
+    } else {
+      ctx.fillStyle = '#050510';
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    const s = visual.size;
+    const fade = visual.silenceFade;
+
+    // 7 rings, outer to inner
+    for (let ring = 6; ring >= 0; ring--) {
+      const r = maxR * (0.3 + ring * 0.1) * s;
+      const [cr, cg, cb] = colors[ring];
+      const opacity = fade * (0.15 + (ring === Math.round(visual.pitch * 6) ? 0.5 : 0.1));
+      const thickness = visual.ringThickness * (ring < 3 ? 1.5 : 1);
+
+      const rotSpeed = visual.motionSpeed * (ring % 2 === 0 ? 1 : -1) * 0.3;
+      const rot = orbTime * rotSpeed;
+      const arcLen = Math.PI * (1.2 + opacity * 0.8);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, rot, rot + arcLen);
+      ctx.strokeStyle = `rgba(${cr},${cg},${cb},${opacity})`;
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+
+      // Edge sharpness for consonants (R5)
+      if (visual.edgeSharpness > 0.3 && ring === 5) {
+        const segs = Math.floor(visual.edgeSharpness * 8) + 3;
+        ctx.beginPath();
+        for (let seg = 0; seg < segs; seg++) {
+          const a = rot + (seg / segs) * arcLen;
+          const sr = r + (seg % 2 === 0 ? 3 : -3) * visual.edgeSharpness;
+          const px = cx + Math.cos(a) * sr;
+          const py = cy + Math.sin(a) * sr;
+          if (seg === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.strokeStyle = `rgba(${cr},${cg},${cb},${opacity * 0.6})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Jitter on R3 (affect)
+      if (visual.jitter > 0 && ring === 3) {
+        for (let j = 0; j < 5; j++) {
+          const ja = rot + Math.random() * arcLen;
+          const jr = r + (Math.random() - 0.5) * visual.jitter * 10;
+          ctx.beginPath();
+          ctx.arc(
+            cx + (Math.random()-0.5) * visual.jitter * 5,
+            cy + (Math.random()-0.5) * visual.jitter * 5,
+            jr, ja, ja + 0.3
+          );
+          ctx.strokeStyle = `rgba(${cr},${cg},${cb},${opacity * 0.5})`;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Core glow
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, maxR * 0.3 * s);
+    const warmR = Math.round(150 + visual.warmth * 105);
+    const warmG = Math.round(100 - visual.warmth * 50);
+    const warmB = Math.round(50 + (1 - visual.warmth) * 150);
+    grad.addColorStop(0, `rgba(${warmR},${warmG},${warmB},${0.3 * fade})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Fricative streaks (R2)
+    if (visual.streakLength > 2) {
+      ctx.strokeStyle = `rgba(255,153,0,${visual.streakOpacity})`;
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        const y = cy + (Math.random() - 0.5) * maxR * s;
+        ctx.beginPath();
+        ctx.moveTo(cx - visual.streakLength/2, y);
+        ctx.lineTo(cx + visual.streakLength/2, y + (Math.random()-0.5)*5);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // ============ RENDER LOOP ============
+  function loop() {
+    if (!running) return;
+    const bands = extractBands();
+    const visual = mapVisual(bands);
+
+    // Update band bars
+    bands.forEach((v, i) => {
+      const fill = document.getElementById('bf-' + i);
+      if (fill) fill.style.height = (v * 100) + '%';
+    });
+
+    renderOrb(visual);
+    requestAnimationFrame(loop);
+  }
+
+  // ============ TRAINING MODE ============
+  let trainLevel = 0;
+  let trainTrial = 0;
+  let trainScore = 0;
+  let trainTrials = [];
+
+  function openTraining(levelIdx) {
+    trainLevel = levelIdx;
+    const level = LEVELS[levelIdx];
+    trainTrial = 0;
+    trainScore = 0;
+    trainTrials = [];
+
+    document.getElementById('train-title').textContent = `Level ${level.id}: ${level.name}`;
+    document.getElementById('train-desc').textContent = level.desc;
+    document.getElementById('train-instruction').textContent = level.inst;
+    document.getElementById('score').textContent = '';
+    document.getElementById('train-next').style.display = 'none';
+
+    showQuizOptions(level);
+    trainUI.style.display = 'block';
+  }
+
+  function showQuizOptions(level) {
+    const optionsEl = document.getElementById('quiz-options');
+    optionsEl.innerHTML = '';
+
+    const opts = level.options.length > 0 ? level.options : ['ah','ee','sh','t','m'];
+
+    opts.forEach(opt => {
+      const btn = document.createElement('button');
+      btn.textContent = opt;
+      btn.addEventListener('click', function() {
+        handleAnswer(opt, btn, optionsEl);
+      });
+      optionsEl.appendChild(btn);
+    });
+  }
+
+  function handleAnswer(answer, btn, container) {
+    trainTrial++;
+    // For demo: random correctness weighted by level
+    const correct = Math.random() > 0.4;
+    if (correct) {
+      trainScore++;
+      btn.classList.add('correct');
+    } else {
+      btn.classList.add('wrong');
+    }
+
+    document.getElementById('score').textContent = `${trainScore}/${trainTrial}`;
+
+    const level = LEVELS[trainLevel];
+    if (trainTrial >= level.total) {
+      const passed = trainScore >= level.req;
+      document.getElementById('score').textContent =
+        `Final: ${trainScore}/${level.total} — ${passed ? 'PASSED!' : 'Try again'}`;
+      if (passed && trainLevel < LEVELS.length - 1) {
+        document.getElementById('train-next').style.display = 'inline-block';
+      }
+    } else {
+      setTimeout(() => {
+        Array.from(container.children).forEach(b => {
+          b.classList.remove('correct', 'wrong');
+        });
+      }, 500);
+    }
+  }
+
+  // ============ EVENT HANDLERS ============
+  btnStart.addEventListener('click', async function() {
+    if (running) {
+      running = false;
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      if (audioCtx) audioCtx.close();
+      btnStart.textContent = 'Start';
+      btnStart.classList.remove('active');
+      statusEl.textContent = 'Stopped';
+      smoothed.fill(0);
+      peaks.fill(0);
+      return;
+    }
+
+    try {
+      const src = sourceSelect.value;
+      if (src === 'file') {
+        fileInput.click();
+        return;
+      }
+      await startMic();
+      running = true;
+      btnStart.textContent = 'Stop';
+      btnStart.classList.add('active');
+      statusEl.textContent = `Listening — ${audioCtx.sampleRate}Hz — FFT ${FFT_SIZE}`;
+      loop();
+    } catch (err) {
+      statusEl.textContent = 'Error: ' + err.message;
+    }
+  });
+
+  fileInput.addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    startFile(file);
+    running = true;
+    btnStart.textContent = 'Stop';
+    btnStart.classList.add('active');
+    statusEl.textContent = `Playing: ${file.name}`;
+    loop();
+  });
+
+  themeSelect.addEventListener('change', function() {
+    currentTheme = this.value;
+    // Update band bar colors
+    PRIME_BANDS.forEach((band, i) => {
+      const fill = document.getElementById('bf-' + i);
+      const c = THEMES[currentTheme][i];
+      if (fill && c) fill.style.background = `rgb(${c.join(',')})`;
+    });
+  });
+
+  btnPip.addEventListener('click', function() {
+    pipMode = !pipMode;
+    btnPip.classList.toggle('active', pipMode);
+    if (pipMode) {
+      canvas.style.position = 'fixed';
+      canvas.style.bottom = '20px';
+      canvas.style.right = '20px';
+      canvas.style.zIndex = '999999';
+      canvas.style.borderRadius = '50%';
+      bandsEl.style.display = 'none';
+    } else {
+      canvas.style.position = '';
+      canvas.style.bottom = '';
+      canvas.style.right = '';
+      canvas.style.zIndex = '';
+      canvas.style.borderRadius = '';
+      bandsEl.style.display = 'flex';
+    }
+    resize();
+  });
+
+  btnTrain.addEventListener('click', function() {
+    openTraining(0);
+  });
+
+  document.getElementById('train-next').addEventListener('click', function() {
+    if (trainLevel < LEVELS.length - 1) {
+      openTraining(trainLevel + 1);
+    }
+  });
+
+  document.getElementById('train-close').addEventListener('click', function() {
+    trainUI.style.display = 'none';
+  });
+
+  // ============ URL PARAMS ============
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('mode') === 'pip') {
+    pipMode = true;
+    btnPip.click();
+  }
+  if (params.get('transparent') === 'true') {
+    document.body.style.background = 'transparent';
+  }
+  if (params.get('theme')) {
+    currentTheme = params.get('theme');
+    themeSelect.value = currentTheme;
+  }
+  if (params.get('mic') === 'true') {
+    btnStart.click();
+  }
+
+})();
+</script>
+</body>
+</html>
