@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio Sight — ADA Compliance & Section 508 Documentation</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#fafafa;color:#222;font-family:Georgia,'Times New Roman',serif;line-height:1.7;max-width:800px;margin:0 auto;padding:40px 20px}
+h1{font-size:28px;margin-bottom:8px;color:#111}
+h2{font-size:20px;margin-top:32px;margin-bottom:12px;color:#333;border-bottom:2px solid #660044;padding-bottom:4px}
+h3{font-size:16px;margin-top:20px;margin-bottom:8px;color:#444}
+p,li{font-size:15px;margin-bottom:8px}
+ul,ol{margin-left:24px;margin-bottom:16px}
+.highlight{background:#fff3f9;border-left:4px solid #660044;padding:12px 16px;margin:16px 0;font-style:italic}
+table{width:100%;border-collapse:collapse;margin:16px 0}
+th,td{border:1px solid #ccc;padding:8px 12px;text-align:left;font-size:14px}
+th{background:#f0f0f0}
+.tag{display:inline-block;background:#660044;color:#fff;padding:2px 8px;border-radius:3px;font-size:12px;font-family:monospace}
+a{color:#660044}
+code{background:#f0f0f0;padding:2px 6px;border-radius:3px;font-size:13px}
+.demo-link{display:inline-block;margin-top:16px;background:#660044;color:#fff;padding:10px 20px;border-radius:4px;text-decoration:none;font-family:sans-serif;font-size:14px}
+.demo-link:hover{background:#880066}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid #ddd;font-size:12px;color:#888;text-align:center}
+</style>
+</head>
+<body>
+
+<h1>Audio Sight</h1>
+<p><strong>Real-time audio-to-visual translation for deaf and hard-of-hearing accessibility</strong></p>
+
+<a href="index.html" class="demo-link">Launch Audio Sight Demo</a>
+
+<h2>Section 508 Compliance Argument</h2>
+
+<h3>Current Standard</h3>
+<ul>
+  <li><strong>Captions:</strong> Cover speech content</li>
+  <li><strong>ASL interpreter PIP:</strong> Covers speech + facial emotion</li>
+  <li><strong>Audio description:</strong> Covers visual-only content for blind users</li>
+</ul>
+
+<h3>The Gap</h3>
+<div class="highlight">
+  Non-speech audio — sirens, music, ambient noise, laughter, applause, tone of voice, urgency, speaker identity — is NOT covered by captions or ASL. The emotional and tonal content of speech is lost in text captions. ASL requires knowing ASL — the aging hard-of-hearing population often doesn't.
+</div>
+
+<h3>How Audio Sight Fills the Gap</h3>
+<ul>
+  <li><strong>Visual representation of ALL audio</strong> — speech and non-speech alike</li>
+  <li><strong>No prior knowledge required</strong> — unlike ASL, anyone can learn to read the visual patterns</li>
+  <li><strong>Trainable</strong> — the brain learns to associate visual patterns with sounds through progressive levels</li>
+  <li><strong>Embeddable</strong> — works in existing video players, broadcasts, Discord, OBS</li>
+  <li><strong>Free and open source</strong> — no interpreter cost, scales infinitely</li>
+  <li><strong>Zero dependencies</strong> — single HTML file, works offline</li>
+</ul>
+
+<h2>7-Band Prime Frequency Mapping</h2>
+<p>Audio Sight splits incoming audio into 7 frequency bands centered on prime-derived frequencies, each mapped to a consistent visual property:</p>
+
+<table>
+  <tr>
+    <th>Ring</th>
+    <th>Frequency</th>
+    <th>Name</th>
+    <th>Visual Property</th>
+    <th>What It Shows</th>
+  </tr>
+  <tr>
+    <td><span class="tag">R0</span></td>
+    <td>110 Hz</td>
+    <td>GROUND</td>
+    <td>Size</td>
+    <td>Volume — loud = big, quiet = small</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R1</span></td>
+    <td>165 Hz</td>
+    <td>SENSORY</td>
+    <td>Position + Hue</td>
+    <td>Pitch — low = red, high = blue</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R2</span></td>
+    <td>275 Hz</td>
+    <td>GATE</td>
+    <td>Streak Length</td>
+    <td>Fricatives — sh, f produce wisps</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R3</span></td>
+    <td>385 Hz</td>
+    <td>AFFECT</td>
+    <td>Warmth + Speed</td>
+    <td>Emotion — calm = cool/slow, urgent = warm/fast</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R4</span></td>
+    <td>605 Hz</td>
+    <td>EXECUTIVE</td>
+    <td>Ring Thickness</td>
+    <td>Nasal sounds — humming = thick rings</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R5</span></td>
+    <td>715 Hz</td>
+    <td>IDENTITY</td>
+    <td>Edge Sharpness</td>
+    <td>Consonants vs vowels — sharp = t,k; round = ah,ee</td>
+  </tr>
+  <tr>
+    <td><span class="tag">R6</span></td>
+    <td>935 Hz</td>
+    <td>OBSERVER</td>
+    <td>Fade/Opacity</td>
+    <td>Silence detection — fades when no sound</td>
+  </tr>
+</table>
+
+<h2>Training Mode</h2>
+<p>Audio Sight includes 5 progressive training levels to help users learn to associate visual patterns with sounds:</p>
+
+<ol>
+  <li><strong>Sound vs Silence</strong> — Binary detection: is sound happening or not?</li>
+  <li><strong>Who Is Speaking</strong> — Recognize when a different voice begins speaking</li>
+  <li><strong>Emotional Tone</strong> — Distinguish calm, urgent, angry, and happy tones</li>
+  <li><strong>Sound Categories</strong> — Differentiate fricatives, plosives, and vowels</li>
+  <li><strong>Read Phonemes</strong> — Identify specific speech sounds from their visual fingerprint</li>
+</ol>
+
+<h2>Deployment Targets</h2>
+
+<h3>Web Component</h3>
+<p>Drop-in custom element for any web page:</p>
+<p><code>&lt;audio-sight mic="true" size="200"&gt;&lt;/audio-sight&gt;</code></p>
+
+<h3>OBS Browser Source</h3>
+<p>Transparent overlay for streamers and broadcasters. No chromakey needed.</p>
+
+<h3>Discord Embed</h3>
+<p>Open Graph tagged for automatic Discord preview embeds.</p>
+
+<h3>PIP Overlay</h3>
+<p>Fixed-position picture-in-picture mode for use alongside video content.</p>
+
+<h2>Technical Specifications</h2>
+<table>
+  <tr><th>Metric</th><th>Target</th></tr>
+  <tr><td>Mic capture latency</td><td>&lt; 10ms</td></tr>
+  <tr><td>FFT analysis rate</td><td>60fps</td></tr>
+  <tr><td>7-band extraction</td><td>&lt; 1ms</td></tr>
+  <tr><td>Orb render time</td><td>&lt; 4ms per frame</td></tr>
+  <tr><td>Total pipeline</td><td>&lt; 16ms (one frame)</td></tr>
+  <tr><td>File size</td><td>&lt; 30KB single HTML</td></tr>
+  <tr><td>Dependencies</td><td>Zero</td></tr>
+  <tr><td>Browser support</td><td>Chrome, Firefox, Edge, Safari</td></tr>
+</table>
+
+<h2>WCAG 2.1 Compliance Notes</h2>
+<ul>
+  <li><strong>1.1.1 Non-text Content:</strong> Audio Sight itself IS the alternative representation of non-text audio content</li>
+  <li><strong>1.2.1 Audio-only:</strong> Provides visual alternative to audio-only content</li>
+  <li><strong>1.4.1 Use of Color:</strong> Clinical theme provides high-contrast alternatives; information is conveyed through multiple channels (size, position, motion, shape) not color alone</li>
+  <li><strong>1.4.3 Contrast:</strong> Clinical theme meets minimum contrast ratios against dark backgrounds</li>
+  <li><strong>2.1.1 Keyboard:</strong> All controls are keyboard accessible</li>
+  <li><strong>4.1.2 Name, Role, Value:</strong> Web Component follows custom element best practices</li>
+</ul>
+
+<h2>Proposed Deployment Path</h2>
+<ol>
+  <li>Open-source release on GitHub</li>
+  <li>Demo to local ADA compliance office</li>
+  <li>Submit as supplementary accessibility tool for Section 508</li>
+  <li>Partner with deaf/HoH advocacy organizations for user testing</li>
+  <li>Petition Discord for native Audio Sight embed support</li>
+  <li>Publish OBS plugin for streamers/broadcasters</li>
+</ol>
+
+<footer>
+  Audio Sight — open source — zero dependencies — see sound
+</footer>
+
+</body>
+</html>
